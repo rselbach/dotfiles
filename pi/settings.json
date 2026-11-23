@@ -8,7 +8,8 @@
     "npm:@ff-labs/pi-fff",
     "npm:@howaboua/pi-codex-conversion",
     "npm:pi-advisor",
-    "https://github.com/rselbach/pi-cc"
+    "https://github.com/rselbach/pi-cc",
+    "git:github.com/michael-denyer/pstack-claude"
   ],
   "theme": "omarchy-system",
   "modelThinkingLevels": {
