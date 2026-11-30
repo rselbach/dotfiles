@@ -15,9 +15,12 @@ dst = "~/.config/opencode/AGENTS.md"
 src = "agents"
 dst = "~/.config/opencode/agents"
 
+[[dirs]]
+path = "~/.config/opencode/plugins"
+
 [[links]]
-src = "plugins"
-dst = "~/.config/opencode/plugins"
+src = "plugins/*"
+dst = "~/.config/opencode/plugins/<name>"
 
 [[links]]
 src = "cli.json"
