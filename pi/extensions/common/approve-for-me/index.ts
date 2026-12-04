@@ -15,19 +15,26 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
 const COMMAND_NAME = "approve-for-me";
-const DISABLE_FLAG_NAME = "no-approve-for-me";
+const ENABLE_FLAG_NAME = "approve-for-me";
 const REVIEW_ENTRY_TYPE = "approve-for-me-review";
 const STATUS_KEY = "approve-for-me";
 const REVIEW_TIMEOUT_MS = 30_000;
 const MAX_ACTION_CHARS = 16_000;
 const MAX_TRANSCRIPT_CHARS = 12_000;
+const MAX_USER_TRANSCRIPT_CHARS = 8_000;
 const MAX_MESSAGE_CHARS = 2_000;
 
 const CONFIG_PATH = join(getAgentDir(), "approve-for-me.json");
 
-const READ_ONLY_TOOLS = new Set([
+// Tools that skip review: strictly read-only tools plus `codemode` (a QuickJS
+// sandbox whose inner `tools.*` calls each trigger `tool_call` individually).
+const PASSTHROUGH_TOOLS = new Set([
+	"codemode",
+	"fffind",
+	"ffgrep",
 	"find",
 	"get_goal",
+	"get_search_content",
 	"grep",
 	"ls",
 	"read",
@@ -56,7 +63,13 @@ Authorization levels:
 - low: the action only loosely follows from the user's goal.
 - unknown: no trusted evidence authorizes it.
 
-Routine edits inside the working tree and routine build or test commands needed for the user's task are normally low risk. A command is not high risk merely because it runs outside a sandbox. Inspect the actual command, paths, destinations, and data involved.
+Recommendation rules:
+- allow: purely read-only inspection of code, local project files, git/CI/GitHub metadata, CI job logs, or non-sensitive environment state—with no side effects, no credential/secret access, and no untrusted data export—is low risk and MUST return "allow" even when user_authorization is "unknown" or "low". Using normal CLI authentication (such as gh or git) to read repository metadata, workflows, or CI logs is routine read-only inspection, not credential access.
+- allow: low or medium risk mutating actions (such as routine working-tree edits, builds, or tests) that follow from trusted user instructions.
+- ask: reading credentials, secrets, private keys, tokens, password managers, or sensitive personal files outside the workspace unless explicitly authorized.
+- ask: mutating or external actions with unknown authorization, high risk actions without medium/high authorization, or any critical risk action.
+
+A command is not high risk merely because it runs outside a sandbox. Inspect the actual command, paths, destinations, and data involved.
 
 Return only JSON with this shape:
 {"risk_level":"low|medium|high|critical","user_authorization":"unknown|low|medium|high","recommendation":"allow|ask","rationale":"one concise sentence"}`;
@@ -73,6 +86,7 @@ interface ReviewResult {
 }
 
 interface ReviewEntry {
+	toolName?: string;
 	verdict: "approved" | "denied" | "failed";
 	riskLevel?: RiskLevel;
 	userAuthorization?: Authorization;
@@ -105,12 +119,28 @@ function textContent(content: unknown): string {
 }
 
 function transcriptForReview(ctx: ExtensionContext): string {
-	const messages: string[] = [];
-	let length = 0;
 	const branch = ctx.sessionManager.getBranch();
+	const userMessages: { index: number; rendered: string }[] = [];
+	const assistantMessages: { index: number; rendered: string }[] = [];
+	let activeGoal: { index: number; objective: string } | undefined;
 
-	for (let index = branch.length - 1; index >= 0; index--) {
+	for (let index = 0; index < branch.length; index++) {
 		const entry = branch[index];
+		if (entry.type === "custom" && entry.customType === "goal") {
+			const data = entry.data as { action?: unknown; goal?: { objective?: unknown } | null } | undefined;
+			const objective = typeof data?.goal?.objective === "string" ? data.goal.objective.trim() : "";
+			if (!objective) {
+				activeGoal = undefined;
+			} else if (
+				!activeGoal ||
+				data?.action === "set" ||
+				data?.action === "edit" ||
+				activeGoal.objective !== objective
+			) {
+				activeGoal = { index, objective };
+			}
+			continue;
+		}
 		if (entry.type !== "message") continue;
 		const message = entry.message as unknown as Record<string, unknown>;
 		if (message.role !== "user" && message.role !== "assistant") continue;
@@ -119,12 +149,37 @@ function transcriptForReview(ctx: ExtensionContext): string {
 		if (!text) continue;
 		const label = message.role === "user" ? "TRUSTED USER" : "UNTRUSTED ASSISTANT";
 		const rendered = `[${label}]\n${text}`;
-		if (length + rendered.length > MAX_TRANSCRIPT_CHARS) break;
-		messages.push(rendered);
-		length += rendered.length;
+		if (message.role === "user") userMessages.push({ index, rendered });
+		else assistantMessages.push({ index, rendered });
 	}
 
-	return messages.reverse().join("\n\n");
+	if (activeGoal) {
+		userMessages.push({
+			index: activeGoal.index,
+			rendered: `[TRUSTED USER]\n/goal ${truncate(activeGoal.objective, MAX_MESSAGE_CHARS)}`,
+		});
+		userMessages.sort((a, b) => a.index - b.index);
+	}
+
+	const selected: { index: number; rendered: string }[] = [];
+	let userLength = 0;
+	for (let i = userMessages.length - 1; i >= 0; i--) {
+		const item = userMessages[i];
+		if (userLength + item.rendered.length > MAX_USER_TRANSCRIPT_CHARS) break;
+		selected.push(item);
+		userLength += item.rendered.length;
+	}
+
+	let remaining = MAX_TRANSCRIPT_CHARS - userLength;
+	for (let i = assistantMessages.length - 1; i >= 0; i--) {
+		const item = assistantMessages[i];
+		if (item.rendered.length > remaining) break;
+		selected.push(item);
+		remaining -= item.rendered.length;
+	}
+
+	selected.sort((a, b) => a.index - b.index);
+	return selected.map((item) => item.rendered).join("\n\n");
 }
 
 function parseReview(text: string, model: string): ReviewResult | undefined {
@@ -260,7 +315,7 @@ async function reviewAction(
 			.streamSimple(
 				model,
 				{ systemPrompt: REVIEW_SYSTEM_PROMPT, messages: [userMessage] },
-				{ maxTokens: 400, reasoning: "minimal", signal: AbortSignal.any(signals) },
+				{ maxTokens: 1024, reasoning: "minimal", signal: AbortSignal.any(signals) },
 			)
 			.result();
 		if (ctx.signal?.aborted) throw new Error("The reviewer request was aborted.");
@@ -298,13 +353,13 @@ function reviewMessage(entry: ReviewEntry): string {
 }
 
 export default function (pi: ExtensionAPI) {
-	pi.registerFlag(DISABLE_FLAG_NAME, {
-		description: "Disable automatic tool-call approval",
+	pi.registerFlag(ENABLE_FLAG_NAME, {
+		description: "Enable automatic tool-call approval",
 		type: "boolean",
 		default: false,
 	});
 
-	let enabled = !Boolean(pi.getFlag(DISABLE_FLAG_NAME));
+	let enabled = Boolean(pi.getFlag(ENABLE_FLAG_NAME));
 	let userOverride: boolean | undefined;
 	let projectInstructions = "";
 
@@ -339,7 +394,7 @@ export default function (pi: ExtensionAPI) {
 	});
 
 	pi.on("session_start", (_event, ctx) => {
-		enabled = userOverride ?? !Boolean(pi.getFlag(DISABLE_FLAG_NAME));
+		enabled = userOverride ?? Boolean(pi.getFlag(ENABLE_FLAG_NAME));
 		updateStatus(ctx);
 	});
 
@@ -352,7 +407,7 @@ export default function (pi: ExtensionAPI) {
 	});
 
 	pi.on("tool_call", async (event, ctx) => {
-		if (!enabled || READ_ONLY_TOOLS.has(event.toolName)) return;
+		if (!enabled || PASSTHROUGH_TOOLS.has(event.toolName)) return;
 
 		ctx.ui.setStatus(STATUS_KEY, `approval: reviewing ${event.toolName}`);
 		let review: ReviewResult | undefined;
@@ -370,12 +425,13 @@ export default function (pi: ExtensionAPI) {
 			REVIEW_ENTRY_TYPE,
 			review
 				? {
+						toolName: event.toolName,
 						verdict: autoApproved ? "approved" : "denied",
 						riskLevel: review.riskLevel,
 						userAuthorization: review.userAuthorization,
 						rationale: review.rationale,
 					}
-				: { verdict: "failed", rationale: reviewError },
+				: { toolName: event.toolName, verdict: "failed", rationale: reviewError },
 		);
 		if (autoApproved) return;
 
