@@ -1,9 +1,9 @@
 {
-  "defaultModel": "gpt-6.1-sol",
+  "defaultModel": "gemini-4-neon",
   "defaultProvider": "github-copilot",
-  "defaultThinkingLevel": "high",
+  "defaultThinkingLevel": "medium",
   "hideThinkingBlock": false,
-  "lastChangelogVersion": "1.5.2",
+  "lastChangelogVersion": "1.8.0",
   "packages": [
     "npm:pi-web-access",
     "npm:@ff-labs/pi-fff",
@@ -18,7 +18,8 @@
     "magpie/claude/claude-haiku-5-5": "off",
     "magpie/claude/claude-opus-5-5": "high",
     "ollama-local/granite4:latest": "medium",
-    "ollama-local/granite42:latest": "high"
+    "ollama-local/granite42:latest": "high",
+    "github-copilot/gemini-4-neon": "medium"
   },
   "extensionChangelogVersions": {
     "{\"source\":\"npm:pi-web-access\",\"scope\":\"user\"}": "0.48.0"

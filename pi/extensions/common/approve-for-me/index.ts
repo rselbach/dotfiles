@@ -14,7 +14,8 @@ import { Text } from "@earendil-works/pi-tui";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
-const FLAG_NAME = "approve-for-me";
+const COMMAND_NAME = "approve-for-me";
+const DISABLE_FLAG_NAME = "no-approve-for-me";
 const REVIEW_ENTRY_TYPE = "approve-for-me-review";
 const STATUS_KEY = "approve-for-me";
 const REVIEW_TIMEOUT_MS = 30_000;
@@ -297,13 +298,14 @@ function reviewMessage(entry: ReviewEntry): string {
 }
 
 export default function (pi: ExtensionAPI) {
-	pi.registerFlag(FLAG_NAME, {
-		description: "Use a small model to approve tool calls or ask the user",
+	pi.registerFlag(DISABLE_FLAG_NAME, {
+		description: "Disable automatic tool-call approval",
 		type: "boolean",
 		default: false,
 	});
 
-	let enabled = Boolean(pi.getFlag(FLAG_NAME));
+	let enabled = !Boolean(pi.getFlag(DISABLE_FLAG_NAME));
+	let userOverride: boolean | undefined;
 	let projectInstructions = "";
 
 	const updateStatus = (ctx: ExtensionContext) => {
@@ -314,14 +316,21 @@ export default function (pi: ExtensionAPI) {
 		return new Text(theme.fg("warning", reviewMessage(entry.data as ReviewEntry)), 0, 0);
 	});
 
-	pi.registerCommand(FLAG_NAME, {
+	pi.registerCommand(COMMAND_NAME, {
 		description: "Toggle automatic tool-call approval",
 		handler: async (args, ctx) => {
 			const value = args.trim().toLowerCase();
-			if (value === "on") enabled = true;
-			else if (value === "off") enabled = false;
-			else if (value && value !== "status") {
-				ctx.ui.notify(`Usage: /${FLAG_NAME} [on|off|status]`, "warning");
+			if (value === "") {
+				enabled = !enabled;
+				userOverride = enabled;
+			} else if (value === "on") {
+				enabled = true;
+				userOverride = true;
+			} else if (value === "off") {
+				enabled = false;
+				userOverride = false;
+			} else if (value !== "status") {
+				ctx.ui.notify(`Usage: /${COMMAND_NAME} [on|off|status]`, "warning");
 				return;
 			}
 			updateStatus(ctx);
@@ -330,7 +339,7 @@ export default function (pi: ExtensionAPI) {
 	});
 
 	pi.on("session_start", (_event, ctx) => {
-		enabled = Boolean(pi.getFlag(FLAG_NAME));
+		enabled = userOverride ?? !Boolean(pi.getFlag(DISABLE_FLAG_NAME));
 		updateStatus(ctx);
 	});
 
