@@ -22,7 +22,7 @@ Use this skill when helping the user work with PRDE, the AWS-backed Nomad develo
 ## Safety Rules
 
 1. Do not assume the proxy is running. Verify first or ask the user.
-2. Treat `hcloud prde proxy` and `hcloud prde connect` as long-running foreground commands. Use `tmux` only when a persistent proxy/session is needed.
+2. Treat `hcloud prde proxy` and `hcloud prde connect` as long-running foreground commands. Keep them running in a separate terminal.
 3. Do not run `hcloud prde up` unless the user explicitly asks or confirms. Prefer targeted `hcloud prde up <service>` over all-service `hcloud prde up` when that solves the problem.
 4. Do not run `hcloud prde run` unless the user intends to deploy the current repo. Confirm the repo/service and run relevant local checks first unless the user asks for a fast deploy.
 5. Treat `hcloud prde purge`, `nuke`, `restart`, `deactivate`, and similar commands as disruptive/destructive. Do not run them without explicit confirmation after restating the impact.
@@ -64,11 +64,10 @@ nomad job status <job>
 nomad job allocs <job>
 ```
 
-If the proxy is not running and the user wants you to start it, use a persistent session:
+If the proxy is not running and the user wants you to start it, run this in a separate terminal:
 
 ```bash
-tmux new -d -s prde-proxy 'hcloud prde proxy --exclude postgres'
-tmux capture-pane -pt prde-proxy
+hcloud prde proxy --exclude postgres
 ```
 
 If the user says the proxy is already running, do not start another one. Verify with `hcloud prde health`, `nomad status`, or a targeted localhost check.
@@ -315,7 +314,7 @@ For PRDE PostgreSQL, verify that the proxy is running, then start a separate tun
 hcloud prde connect 5433:postgres.postgres:postgres
 ```
 
-The tunnel runs in the foreground. Use a persistent `tmux` session when needed. From another terminal or session, connect on port `5433`:
+Leave the tunnel running in its terminal. From another terminal, connect on port `5433`:
 
 ```bash
 psql 'postgres://postgres:postgres@localhost:5433/postgres?sslmode=disable'

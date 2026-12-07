@@ -1,6 +1,5 @@
 .DS_Store
 history.txt
-tmux/.config/tmux/plugins
 agents/skills/common/synced/
 .install-manifest.json
 __pycache__/

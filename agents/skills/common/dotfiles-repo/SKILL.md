@@ -10,7 +10,7 @@ description: Dotfiles repo, Makefile, install.py, .config.toml, symlinked config
 Some of the user's personal machine configuration is managed from
 `~/devel/dotfiles`.
 
-When a request touches tool or machine config (`nvim`, `ghostty`, `tmux`, `zsh`,
+When a request touches tool or machine config (`nvim`, `ghostty`, `zsh`,
 `git`, `opencode`, `claude`, `karabiner`, etc.), check whether the repo already
 owns it. If it does, change the repo source instead of the live file under
 `$HOME`. If it does not, leave it outside the dotfiles system unless the user

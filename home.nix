@@ -4,7 +4,6 @@
 
   # directories that go to ~/.config/<name>
   configDirs = [
-    "aerospace"
     "agents"
     "amp"
     "atuin"
@@ -15,8 +14,6 @@
     "opencode"
     "pi"
     "starship"
-    "tmux"
-    "zellij"
   ];
 
   # create xdg.configFile entries for each config dir

@@ -34,8 +34,6 @@ Machine-specific overrides belong in `~/.bash.local` and load last.
 - mise activates once. fnm and pyenv stay lazy; shell integrations request Bash
   output explicitly. Bun's Zsh completion is omitted, but its bin path remains.
 - Existing aliases and development, media, token, and forwarding helpers remain.
-  Tmux/Zellij layout helpers launch Bash, including interactive Bash for Zellij
-  commands that need aliases and functions.
 - The Omarchy environment bootstrap and completion are retained without loading
   its competing prompt and duplicate runtime integrations.
 - Noninteractive startup runs only the Omarchy environment bootstrap. Scripts

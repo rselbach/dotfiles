@@ -10,7 +10,7 @@ DIRS ?=
 help:
 	@printf '%s\n' \
 		'Usage:' \
-		'  make install [DIRS="nvim tmux"]' \
+		'  make install [DIRS="nvim zsh"]' \
 		'  make uninstall' \
 		'  make status' \
 		'  make macos' \
