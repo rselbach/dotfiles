@@ -359,7 +359,7 @@ autostart = true
 ]
 
 [ai]
-enabled = true
+enabled = false
 model = "fast"
 
 [threads]

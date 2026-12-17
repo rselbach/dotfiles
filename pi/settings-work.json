@@ -3,7 +3,7 @@
   "defaultProvider": "github-copilot",
   "defaultThinkingLevel": "medium",
   "hideThinkingBlock": false,
-  "lastChangelogVersion": "1.8.0",
+  "lastChangelogVersion": "1.10.0",
   "packages": [
     "npm:pi-web-access",
     "npm:@ff-labs/pi-fff",
@@ -17,11 +17,14 @@
     "github-copilot/claude-opus-5.5": "high",
     "magpie/claude/claude-haiku-5-5": "off",
     "magpie/claude/claude-opus-5-5": "high",
-    "ollama-local/granite4:latest": "medium",
+    "ollama-local/granite4:latest": "high",
     "ollama-local/granite42:latest": "high",
-    "github-copilot/gemini-4-neon": "medium"
+    "github-copilot/gemini-4-neon": "medium",
+    "github-copilot/gpt-6.3-astra": "high",
+    "github-copilot/gpt-6.2-astra": "high"
   },
   "extensionChangelogVersions": {
     "{\"source\":\"npm:pi-web-access\",\"scope\":\"user\"}": "0.48.0"
-  }
+  },
+  "radiusIntroShown": true
 }

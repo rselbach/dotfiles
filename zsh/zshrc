@@ -34,3 +34,6 @@ export PATH=/Users/rselbach/.opencode/bin:$PATH
 export PATH='/Users/rselbach/.hunk/bin':"$PATH"
 
 . "$HOME/.atuin/bin/env"
+
+# asksh
+eval "$(asksh init zsh)"
