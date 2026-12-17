@@ -1,13 +1,10 @@
 {
   "mcpServers": {
-    "atlassian": {
-      "url": "https://mcp.atlassian.com/v1/mcp/authv2"
-    },
     "setsquare": {
       "url": "https://setsquare.rselbach.com/mcp"
     },
-    "rex-community": {
-      "url": "https://www.superlogical.com/rex/community-mcp"
+    "desk": {
+      "url": "https://desk.rselbach.com/mcp"
     }
   }
 }

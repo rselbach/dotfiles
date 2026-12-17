@@ -34,6 +34,8 @@ export PATH=/Users/rselbach/.opencode/bin:$PATH
 export PATH='/Users/rselbach/.hunk/bin':"$PATH"
 
 . "$HOME/.atuin/bin/env"
+# Added by Atuin Wrapped
+alias lls='ll'
 
 # asksh
 eval "$(asksh init zsh)"

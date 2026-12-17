@@ -1,17 +1,12 @@
 {
-  "defaultModel": "gpt-6.2-sol-ultrafast",
-  "defaultProvider": "openai-codex",
-  "lastChangelogVersion": "1.5.2",
-  "defaultThinkingLevel": "xhigh",
+  "defaultModel": "gpt-6.3-astra",
+  "defaultProvider": "openai",
+  "lastChangelogVersion": "1.10.0",
+  "defaultThinkingLevel": "high",
   "hideThinkingBlock": true,
   "packages": [
-    "npm:@ff-labs/pi-fff",
-    "npm:@howaboua/pi-codex-conversion",
-    "npm:pi-advisor",
-    "https://github.com/rselbach/pi-cc",
-    "git:github.com/michael-denyer/pstack-claude"
+    "npm:@ff-labs/pi-fff"
   ],
-  "theme": "omarchy-system",
   "modelThinkingLevels": {
     "openai-codex/gpt-6.1-sol": "high",
     "claude-bridge/claude-opus-5-5": "high",
@@ -39,11 +34,15 @@
     "pi-cc/claude-opus-5-5": "xhigh",
     "openai-codex/gpt-6.2-sol-ultrafast": "xhigh",
     "openai-codex/gpt-6-astra-fast": "xhigh",
-    "github-copilot/gemini-4-carbon": "high"
+    "github-copilot/gemini-4-carbon": "high",
+    "google-ai-ultra/gemini-4-neon": "high",
+    "openai-codex/gpt-6.3-astra": "high",
+    "openai/gpt-6.3-astra": "high"
   },
   "extensionChangelogVersions": {
-    "{\"source\":\"npm:@howaboua/pi-codex-conversion\",\"scope\":\"user\"}": "5.0.1",
+    "{\"source\":\"npm:@howaboua/pi-codex-conversion\",\"scope\":\"user\"}": "5.4.1",
     "{\"source\":\"npm:pi-fast\",\"scope\":\"user\"}": "0.4.2",
     "{\"source\":\"npm:pi-advisor\",\"scope\":\"user\"}": "0.3.0"
-  }
+  },
+  "deviceId": "c702dd8e-08bd-4302-a3e1-99544f179a2e"
 }
