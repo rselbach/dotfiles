@@ -5,6 +5,25 @@
     },
     "desk": {
       "url": "https://desk.rselbach.com/mcp"
+    },
+    "vercel": {
+      "url": "https://mcp.vercel.com",
+      "exposure": "hidden",
+      "toolExposure": {
+        "search_vercel_documentation": "codemode",
+        "list_teams": "codemode",
+        "list_projects": "codemode",
+        "get_project": "codemode",
+        "list_deployments": "codemode",
+        "get_deployment": "codemode",
+        "list_deployment_events": "codemode",
+        "get_runtime_logs": "codemode",
+        "get_runtime_errors": "codemode",
+        "aggregate_events": "codemode",
+        "aggregate_pageviews": "codemode",
+        "count_events": "codemode",
+        "count_pageviews": "codemode"
+      }
     }
   }
 }
