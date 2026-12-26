@@ -135,6 +135,21 @@ path = "~/.pi/agent/extensions"
 ignore = ["*.local.*"]  # optional globs to tolerate
 ```
 
+**Append lines to existing files** -- idempotently append a line to the end of
+a file without replacing it:
+
+```toml
+[[append]]
+src = "XCompose"
+dst = "~/.XCompose"
+line = 'include "<src>"'
+distros = ["omarchy"]
+```
+
+When `src` is set, `<src>` expands to its resolved absolute path. Existing
+content is preserved, duplicate lines are skipped, `status` verifies the line is
+present, and `uninstall` removes only the appended line.
+
 **Post-install commands:**
 
 ```toml
@@ -143,12 +158,12 @@ cmd = "go build -o \"$HOME/bin/nu\" ./cmd/startnu"
 cwd = "startnu"
 ```
 
-### OS filtering
+### OS and distro filtering
 
-Links, downloads, and run commands can be restricted to an OS (`linux`,
-`darwin`, `windows`). Unmatched entries are skipped. Defining links, downloads,
-or repositories disables the default `~/.config/<name>` symlink even if none
-are active.
+Links, downloads, appends, and run commands can be restricted to an OS (`linux`,
+`darwin`, `windows`). Unmatched entries are skipped. Defining links, appends,
+downloads, or repositories disables the default `~/.config/<name>` symlink even
+if none are active.
 
 ```toml
 [[links]]
@@ -161,11 +176,30 @@ dst = "~/Library/Application Support/nushell"
 os = "darwin"
 ```
 
+Links, appends, and run commands can also filter by Linux distribution using
+`distros` and `exclude_distros` (matched case-insensitively against `ID` in
+`/etc/os-release`, with Omarchy also detected via `/usr/share/omarchy`,
+`~/.local/share/omarchy`, or `$OMARCHY_PATH`). Distro-specific links take
+priority over OS and universal links, while host-specific links take priority
+over distro links:
+
+```toml
+[[links]]
+src = "config.omarchy"
+dst = "~/.config/ghostty/config"
+distros = ["omarchy"]
+
+[[links]]
+src = "config"
+dst = "~/.config/ghostty/config"
+```
+
 ### Host filtering
 
-Links and run commands can target specific hostnames. Host-specific entries
-take priority over OS and universal entries -- if a host-matched link targets
-the same destination as another link, the host-matched one wins.
+Links, appends, and run commands can target specific hostnames. Host-specific
+entries take priority over distro, OS, and universal entries -- if a
+host-matched link targets the same destination as another link, the host-matched
+one wins.
 
 ```toml
 [[links]]
@@ -173,7 +207,7 @@ src = "config"
 dst = "~/.config/ghostty/config"
 
 [[links]]
-src = "config.omarchy"
+src = "config.work"
 dst = "~/.config/ghostty/config"
 hosts = ["callisto"]
 ```

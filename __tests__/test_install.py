@@ -187,7 +187,7 @@ class HostGroupTests(unittest.TestCase):
                     personal = installer.active_link_specificity(config.links[1])
                     runs = installer.active_runs_for(config.runs)
 
-                self.assertEqual(2 if matches else None, work)
+                self.assertEqual(3 if matches else None, work)
                 self.assertEqual(None if matches else 0, personal)
                 self.assertEqual(config.runs if matches else [], runs)
 
@@ -200,7 +200,7 @@ class HostGroupTests(unittest.TestCase):
             self.assertIsNone(installer.active_link_specificity(config.links[0]))
 
         with mock.patch.object(installer.platform, "node", return_value="work"):
-            self.assertEqual(2, installer.active_link_specificity(config.links[0]))
+            self.assertEqual(3, installer.active_link_specificity(config.links[0]))
 
     def test_group_links_keep_hostname_priority(self) -> None:
         config = self.load_config(
@@ -650,6 +650,266 @@ class LinkTests(unittest.TestCase):
             ],
             result,
         )
+
+
+class DistroTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.temp_dir = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp_dir.cleanup)
+        self.root = Path(self.temp_dir.name).resolve() / "dotfiles"
+        self.root.mkdir()
+        self.unit = self.root / "community"
+        self.unit.mkdir()
+        patcher = mock.patch.object(installer, "DOTFILES", self.root)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def load_config(self, contents: str) -> installer.Config:
+        (self.unit / ".config.toml").write_text(contents)
+        return installer.load_config(self.unit)
+
+    def test_current_distro_returns_none_outside_linux(self) -> None:
+        with mock.patch.object(installer.platform, "system", return_value="Darwin"):
+            self.assertIsNone(installer.current_distro())
+
+    def test_current_distro_reads_os_release_and_omarchy_markers(self) -> None:
+        marker_dir = self.root / "omarchy-marker"
+        missing_marker = self.root / "no-marker"
+
+        with (
+            mock.patch.object(installer.platform, "system", return_value="Linux"),
+            mock.patch.object(
+                installer.platform,
+                "freedesktop_os_release",
+                return_value={"ID": "Omarchy"},
+            ),
+            mock.patch.object(
+                installer, "OMARCHY_MARKER_DIRS", (missing_marker,)
+            ),
+            mock.patch.dict(os.environ, {"OMARCHY_PATH": ""}),
+        ):
+            self.assertEqual("omarchy", installer.current_distro())
+
+        with (
+            mock.patch.object(installer.platform, "system", return_value="Linux"),
+            mock.patch.object(
+                installer.platform,
+                "freedesktop_os_release",
+                return_value={"ID": "arch"},
+            ),
+            mock.patch.object(
+                installer, "OMARCHY_MARKER_DIRS", (missing_marker,)
+            ),
+            mock.patch.dict(os.environ, {"OMARCHY_PATH": ""}),
+        ):
+            self.assertEqual("arch", installer.current_distro())
+
+        marker_dir.mkdir()
+        with (
+            mock.patch.object(installer.platform, "system", return_value="Linux"),
+            mock.patch.object(
+                installer.platform,
+                "freedesktop_os_release",
+                return_value={"ID": "arch"},
+            ),
+            mock.patch.object(
+                installer, "OMARCHY_MARKER_DIRS", (marker_dir,)
+            ),
+            mock.patch.dict(os.environ, {"OMARCHY_PATH": ""}),
+        ):
+            self.assertEqual("omarchy", installer.current_distro())
+
+    def test_distro_filters_and_precedence(self) -> None:
+        config = self.load_config(
+            '[[links]]\nsrc = "default"\ndst = "~/config"\n'
+            '[[links]]\nsrc = "linux"\ndst = "~/config"\nos = "linux"\n'
+            '[[links]]\nsrc = "omarchy"\ndst = "~/config"\ndistros = ["Omarchy"]\n'
+            '[[links]]\nsrc = "troy"\ndst = "~/config"\nhosts = ["Troy"]\n'
+            '[[links]]\nsrc = "non-omarchy"\ndst = "~/xcompose"\n'
+            'exclude_distros = ["omarchy"]\n'
+        )
+        with (
+            mock.patch.object(installer.platform, "system", return_value="Linux"),
+            mock.patch.object(installer, "current_distro", return_value="omarchy"),
+            mock.patch.object(installer.platform, "node", return_value="Abed"),
+        ):
+            entries = installer.active_link_entries_for(config.links, self.unit)
+            self.assertEqual([self.unit / "omarchy"], [e.src for e in entries])
+
+        with (
+            mock.patch.object(installer.platform, "system", return_value="Linux"),
+            mock.patch.object(installer, "current_distro", return_value="omarchy"),
+            mock.patch.object(installer.platform, "node", return_value="Troy"),
+        ):
+            entries = installer.active_link_entries_for(config.links, self.unit)
+            self.assertEqual([self.unit / "troy"], [e.src for e in entries])
+
+        with (
+            mock.patch.object(installer.platform, "system", return_value="Linux"),
+            mock.patch.object(installer, "current_distro", return_value="ubuntu"),
+            mock.patch.object(installer.platform, "node", return_value="Abed"),
+        ):
+            entries = installer.active_link_entries_for(config.links, self.unit)
+            self.assertEqual(
+                [self.unit / "linux", self.unit / "non-omarchy"],
+                [e.src for e in entries],
+            )
+
+    def test_rejects_invalid_distro_lists(self) -> None:
+        for distros in ['"omarchy"', '[""]', "[42]"]:
+            with self.subTest(distros=distros):
+                with self.assertRaises(installer.InstallError):
+                    self.load_config(
+                        '[[links]]\nsrc = "config"\ndst = "~/config"\n'
+                        f"distros = {distros}\n"
+                    )
+
+
+class AppendTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.temp_dir = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp_dir.cleanup)
+        self.root = Path(self.temp_dir.name).resolve() / "dotfiles"
+        self.root.mkdir()
+        self.home = self.root.parent / "home"
+        self.home.mkdir()
+        self.unit = self.root / "xcompose"
+        self.unit.mkdir()
+        (self.unit / "XCompose").write_text('<dead_acute> <c> : "ç"\n')
+        patcher = mock.patch.object(installer, "DOTFILES", self.root)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def cli(self, *args: str) -> subprocess.CompletedProcess[str]:
+        script = self.root / "install.py"
+        script.write_text(Path(installer.__file__).read_text())
+        return subprocess.run(
+            [sys.executable, str(script), *args],
+            env={**os.environ, "HOME": str(self.home)},
+            capture_output=True,
+            text=True,
+        )
+
+    def test_appends_line_idempotently_preserving_existing_content(self) -> None:
+        dst = self.home / ".XCompose"
+        dst.write_text('include "/usr/share/omarchy/default/xcompose"\n<Multi_key> <space> <n> : ""')
+        append = installer.AppendSpec(
+            src="XCompose",
+            dst="~/.XCompose",
+            line='include "<src>"',
+        )
+        manifest = {"symlinks": [], "files": [], "appends": [], "dirs_created": []}
+
+        with mock.patch.dict(os.environ, {"HOME": str(self.home)}):
+            installer.install_append("xcompose", append, self.unit, manifest)
+            installer.install_append("xcompose", append, self.unit, manifest)
+
+        expected_line = f'include "{(self.unit / "XCompose").resolve()}"'
+        self.assertEqual(
+            'include "/usr/share/omarchy/default/xcompose"\n'
+            '<Multi_key> <space> <n> : ""\n'
+            f"{expected_line}\n",
+            dst.read_text(),
+        )
+        self.assertEqual(
+            [{"path": str(dst), "line": expected_line}],
+            manifest["appends"],
+        )
+
+    def test_creates_missing_file_for_append(self) -> None:
+        append = installer.AppendSpec(
+            src="XCompose",
+            dst="~/.config/extra/XCompose",
+            line='include "<src>"',
+        )
+        manifest = {"symlinks": [], "files": [], "appends": [], "dirs_created": []}
+
+        with mock.patch.dict(os.environ, {"HOME": str(self.home)}):
+            installer.install_append("xcompose", append, self.unit, manifest)
+
+        dst = self.home / ".config/extra/XCompose"
+        expected_line = f'include "{(self.unit / "XCompose").resolve()}"'
+        self.assertEqual(f"{expected_line}\n", dst.read_text())
+
+    def test_refuses_to_append_to_symlink_inside_dotfiles(self) -> None:
+        dst = self.home / ".XCompose"
+        dst.symlink_to(self.unit / "XCompose")
+        append = installer.AppendSpec(
+            src="XCompose",
+            dst="~/.XCompose",
+            line='include "<src>"',
+        )
+        manifest = {"symlinks": [], "files": [], "appends": [], "dirs_created": []}
+
+        with mock.patch.dict(os.environ, {"HOME": str(self.home)}):
+            with self.assertRaisesRegex(
+                installer.InstallError, "refusing to append to symlink"
+            ):
+                installer.install_append("xcompose", append, self.unit, manifest)
+
+        self.assertEqual('<dead_acute> <c> : "ç"\n', (self.unit / "XCompose").read_text())
+
+    def test_append_unit_suppresses_default_symlink(self) -> None:
+        config = installer.Config(
+            appends=[
+                installer.AppendSpec(
+                    src="XCompose",
+                    dst="~/.XCompose",
+                    line='include "<src>"',
+                )
+            ]
+        )
+        manifest = {"symlinks": [], "files": [], "appends": [], "dirs_created": []}
+
+        with mock.patch.dict(os.environ, {"HOME": str(self.home)}):
+            installer.install_dir("xcompose", config, manifest)
+
+        self.assertFalse((self.home / ".config/xcompose").exists())
+        self.assertEqual([], manifest["symlinks"])
+
+    def test_rejects_invalid_append_specs(self) -> None:
+        for spec in [
+            installer.AppendSpec(dst="", line="hello"),
+            installer.AppendSpec(dst="~/.XCompose", line="a\nb"),
+            installer.AppendSpec(dst="~/.XCompose", line='include "<src>"'),
+        ]:
+            with self.subTest(spec=spec):
+                with self.assertRaises(installer.InstallError):
+                    installer.resolve_append(spec, self.unit)
+
+    def test_cli_installs_checks_and_uninstalls_append(self) -> None:
+        dst = self.home / ".XCompose"
+        dst.write_text('include "/usr/share/omarchy/default/xcompose"\n')
+        (self.unit / ".config.toml").write_text(
+            '[[append]]\n'
+            'src = "XCompose"\n'
+            'dst = "~/.XCompose"\n'
+            'line = \'include "<src>"\'\n'
+        )
+        expected_line = f'include "{(self.unit / "XCompose").resolve()}"'
+
+        result = self.cli("install", "xcompose")
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertEqual(
+            'include "/usr/share/omarchy/default/xcompose"\n'
+            f"{expected_line}\n",
+            dst.read_text(),
+        )
+
+        result = self.cli("status")
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertIn("1 ok, 0 broken", result.stdout)
+
+        result = self.cli("uninstall")
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertEqual(
+            'include "/usr/share/omarchy/default/xcompose"\n',
+            dst.read_text(),
+        )
+
+        result = self.cli("status")
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertIn("0 ok, 1 broken", result.stdout)
 
 
 if __name__ == "__main__":

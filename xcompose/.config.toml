@@ -1,4 +1,11 @@
 [[links]]
 src = "XCompose"
 dst = "~/.XCompose"
+exclude_distros = ["omarchy"]
+
+[[append]]
+src = "XCompose"
+dst = "~/.XCompose"
+line = 'include "<src>"'
+distros = ["omarchy"]
 

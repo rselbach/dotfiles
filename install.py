@@ -28,6 +28,10 @@ from pathlib import Path
 
 DOTFILES = Path(__file__).resolve().parent
 MANIFEST_PATH = DOTFILES / ".install-manifest.json"
+OMARCHY_MARKER_DIRS = (
+    Path("/usr/share/omarchy"),
+    Path("~/.local/share/omarchy"),
+)
 
 
 # ── helpers ──────────────────────────────────────────────────────────
@@ -36,6 +40,33 @@ MANIFEST_PATH = DOTFILES / ".install-manifest.json"
 def current_os() -> str:
     """Return normalized OS name: linux, darwin, or windows."""
     return platform.system().lower()
+
+
+def current_distro() -> str | None:
+    """Return normalized Linux distribution ID, or None outside Linux."""
+    if current_os() != "linux":
+        return None
+
+    distro: str | None = None
+    try:
+        os_release = platform.freedesktop_os_release()
+        distro_id = os_release.get("ID", "").strip().lower()
+        if distro_id:
+            distro = distro_id
+    except OSError:
+        pass
+
+    if distro == "omarchy":
+        return "omarchy"
+
+    markers = [resolve_path(str(p)) for p in OMARCHY_MARKER_DIRS]
+    omarchy_env = os.environ.get("OMARCHY_PATH", "").strip()
+    if omarchy_env:
+        markers.append(resolve_path(omarchy_env))
+    if any(p.is_dir() for p in markers):
+        return "omarchy"
+
+    return distro
 
 
 def current_arch() -> str:
@@ -95,11 +126,25 @@ class LinkSpec:
     src: str
     dst: str
     os: str | None = None
+    distros: list[str] | None = None
+    exclude_distros: list[str] | None = None
     hosts: list[str] | None = None
     exclude_hosts: list[str] | None = None
     exclude: list[str] = field(default_factory=list)
     optional: bool = False
     secrets: bool = False
+
+
+@dataclass
+class AppendSpec:
+    dst: str
+    line: str
+    src: str | None = None
+    os: str | None = None
+    distros: list[str] | None = None
+    exclude_distros: list[str] | None = None
+    hosts: list[str] | None = None
+    exclude_hosts: list[str] | None = None
 
 
 @dataclass
@@ -119,7 +164,10 @@ class RunSpec:
     cmd: str
     cwd: str | None = None
     os: str | None = None
+    distros: list[str] | None = None
+    exclude_distros: list[str] | None = None
     hosts: list[str] | None = None
+    exclude_hosts: list[str] | None = None
 
 
 @dataclass
@@ -143,6 +191,7 @@ class Config:
     skip: bool = False
     depends: list[str] = field(default_factory=list)
     links: list[LinkSpec] = field(default_factory=list)
+    appends: list[AppendSpec] = field(default_factory=list)
     dirs: list[DirSpec] = field(default_factory=list)
     downloads: list[DownloadSpec] = field(default_factory=list)
     repositories: list[RepositorySpec] = field(default_factory=list)
@@ -159,38 +208,82 @@ class ActiveLink:
     index: int
 
 
-def active_link_specificity(link: LinkSpec) -> int | None:
-    """Return link priority for this host, or None when inactive."""
+def active_specificity(
+    *,
+    os_name: str | None = None,
+    distros: list[str] | None = None,
+    exclude_distros: list[str] | None = None,
+    hosts: list[str] | None = None,
+    exclude_hosts: list[str] | None = None,
+) -> int | None:
+    """Return match priority for this machine, or None when inactive."""
     host = current_host()
-    os_name = current_os()
+    distro = current_distro()
 
-    if link.exclude_hosts and host in [h.lower() for h in link.exclude_hosts]:
+    if exclude_hosts and host in [h.lower() for h in exclude_hosts]:
         return None
-    if link.hosts:
-        if host in [h.lower() for h in link.hosts]:
+    if (
+        exclude_distros
+        and distro is not None
+        and distro in [d.lower() for d in exclude_distros]
+    ):
+        return None
+    if hosts:
+        if host in [h.lower() for h in hosts]:
+            return 3
+        return None
+    if distros:
+        if distro is not None and distro in [d.lower() for d in distros]:
             return 2
         return None
-    if link.os:
-        if link.os == os_name:
+    if os_name:
+        if os_name == current_os():
             return 1
         return None
     return 0
 
 
+def active_link_specificity(link: LinkSpec) -> int | None:
+    """Return link priority for this host, or None when inactive."""
+    return active_specificity(
+        os_name=link.os,
+        distros=link.distros,
+        exclude_distros=link.exclude_distros,
+        hosts=link.hosts,
+        exclude_hosts=link.exclude_hosts,
+    )
+
+
+def active_appends_for(appends: list[AppendSpec]) -> list[AppendSpec]:
+    """Filter append entries for the current OS/distro/host."""
+    return [
+        append
+        for append in appends
+        if active_specificity(
+            os_name=append.os,
+            distros=append.distros,
+            exclude_distros=append.exclude_distros,
+            hosts=append.hosts,
+            exclude_hosts=append.exclude_hosts,
+        )
+        is not None
+    ]
+
+
 def active_runs_for(runs: list[RunSpec]) -> list[RunSpec]:
-    """Filter run commands for the current OS/host."""
-    host = current_host()
-    os_name = current_os()
-    result: list[RunSpec] = []
-    for run in runs:
-        if run.hosts:
-            if host not in [h.lower() for h in run.hosts]:
-                continue
-        elif run.os:
-            if run.os != os_name:
-                continue
-        result.append(run)
-    return result
+    """Filter run commands for the current OS/distro/host."""
+    return [
+        run
+        for run in runs
+        if active_specificity(
+            os_name=run.os,
+            distros=run.distros,
+            exclude_distros=run.exclude_distros,
+            hosts=run.hosts,
+            exclude_hosts=run.exclude_hosts,
+        )
+        is not None
+    ]
 
 
 def active_downloads_for(downloads: list[DownloadSpec]) -> list[DownloadSpec]:
@@ -255,6 +348,17 @@ def expand_host_groups(
     return expanded
 
 
+def validate_distro_list(distros: object, path: Path) -> list[str]:
+    """Validate a distro filter list."""
+    if not isinstance(distros, list) or any(
+        not isinstance(distro, str) or not distro.strip() for distro in distros
+    ):
+        raise InstallError(
+            f"{path}: distro filters must be lists of non-empty strings"
+        )
+    return distros
+
+
 def load_config(config_dir: Path) -> Config:
     """Parse .config.toml from a directory, or return default Config."""
     groups = load_host_groups()
@@ -265,16 +369,22 @@ def load_config(config_dir: Path) -> Config:
     with open(toml_path, "rb") as f:
         raw = tomllib.load(f)
 
-    for entry in raw.get("links", []) + raw.get("run", []):
+    for entry in (
+        raw.get("links", []) + raw.get("append", []) + raw.get("run", [])
+    ):
         for key in ("hosts", "exclude_hosts"):
             if key in entry:
                 entry[key] = expand_host_groups(entry[key], groups, toml_path)
+        for key in ("distros", "exclude_distros"):
+            if key in entry:
+                entry[key] = validate_distro_list(entry[key], toml_path)
 
     return Config(
         target=raw.get("target"),
         skip=raw.get("skip", False),
         depends=raw.get("depends", []),
         links=[LinkSpec(**l) for l in raw.get("links", [])],
+        appends=[AppendSpec(**a) for a in raw.get("append", [])],
         dirs=[DirSpec(**d) for d in raw.get("dirs", [])],
         downloads=[DownloadSpec(**d) for d in raw.get("downloads", [])],
         repositories=[
@@ -292,7 +402,7 @@ def load_manifest() -> dict:
     if MANIFEST_PATH.exists():
         with open(MANIFEST_PATH) as f:
             return json.load(f)
-    return {"symlinks": [], "files": [], "dirs_created": []}
+    return {"symlinks": [], "files": [], "appends": [], "dirs_created": []}
 
 
 def save_manifest(manifest: dict) -> None:
@@ -311,6 +421,13 @@ def record_file(manifest: dict, path: Path) -> None:
     s = str(path)
     if s not in manifest["files"]:
         manifest["files"].append(s)
+
+
+def record_append(manifest: dict, path: Path, line: str) -> None:
+    entry = {"path": str(path), "line": line}
+    appends = manifest.setdefault("appends", [])
+    if entry not in appends:
+        appends.append(entry)
 
 
 def record_dir(manifest: dict, path: Path) -> None:
@@ -523,6 +640,65 @@ def render_file(src: Path, dst: Path, manifest: dict) -> None:
     dst.chmod(0o600)
     record_file(manifest, dst)
     print(f"  + {pretty(dst)} (rendered with secrets)")
+
+
+def resolve_append(
+    append: AppendSpec, config_dir: Path
+) -> tuple[Path | None, Path, str]:
+    """Validate and resolve an AppendSpec into (src_path, dst_path, line)."""
+    if not append.dst.strip():
+        raise InstallError("append dst must not be empty")
+    if not append.line or "\n" in append.line or "\r" in append.line:
+        raise InstallError(f"invalid append line: {append.line!r}")
+
+    src_path: Path | None = None
+    line = append.line
+    if append.src is not None:
+        src_path = (
+            resolve_path(append.src)
+            if is_absolute_src(append.src)
+            else config_dir / append.src
+        )
+        line = line.replace("<src>", str(src_path.resolve()))
+    elif "<src>" in line:
+        raise InstallError("append line uses <src> without src")
+
+    return src_path, resolve_path(append.dst), line
+
+
+def is_dotfiles_symlink(path: Path) -> bool:
+    """Return True when path is a symlink whose target lies inside DOTFILES."""
+    return path.is_symlink() and path.resolve().is_relative_to(DOTFILES.resolve())
+
+
+def install_append(
+    name: str, append: AppendSpec, config_dir: Path, manifest: dict
+) -> None:
+    """Append a line to a destination file if not already present."""
+    src_path, dst, line = resolve_append(append, config_dir)
+    if src_path is not None and not src_path.exists():
+        print(f"  ? {name}: src missing: {append.src}")
+        return
+    if is_dotfiles_symlink(dst):
+        raise InstallError(
+            f"refusing to append to symlink inside dotfiles: {pretty(dst)}"
+        )
+    if dst.exists() and dst.is_dir():
+        raise InstallError(f"append destination is a directory: {pretty(dst)}")
+
+    if dst.exists():
+        existing = dst.read_text()
+        if line in existing.splitlines():
+            record_append(manifest, dst, line)
+            return
+        prefix = "" if (not existing or existing.endswith("\n")) else "\n"
+        dst.write_text(existing + prefix + line + "\n")
+    else:
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        dst.write_text(line + "\n")
+
+    record_append(manifest, dst, line)
+    print(f"  + {pretty(dst)} (appended line)")
 
 
 def expand_download_url(url: str) -> str:
@@ -795,9 +971,14 @@ def install_dir(name: str, config: Config, manifest: dict) -> None:
     if config.target is not None:
         dst = resolve_path(config.target)
         make_symlink(config_dir, dst, manifest)
-    elif not config.links and not config.downloads and not config.repositories:
+    elif (
+        not config.links
+        and not config.appends
+        and not config.downloads
+        and not config.repositories
+    ):
         # default: symlink to ~/.config/<name>
-        # only applies when no links, downloads, or repositories were defined.
+        # only applies when no links, appends, downloads, or repositories were defined.
         # if links or downloads were filtered out, skip the default.
         dst = resolve_path(f"~/.config/{name}")
         dst.parent.mkdir(parents=True, exist_ok=True)
@@ -818,6 +999,9 @@ def install_dir(name: str, config: Config, manifest: dict) -> None:
             render_file(src, dst, manifest)
         else:
             make_symlink(src, dst, manifest)
+
+    for append in active_appends_for(config.appends):
+        install_append(name, append, config_dir, manifest)
 
     for download in active_downloads_for(config.downloads):
         install_download(download)
@@ -910,8 +1094,24 @@ def uninstall_from_manifest() -> None:
             p.unlink()
             print(f"  - {pretty(p)}")
 
+    for entry in manifest.get("appends", []):
+        p = Path(entry["path"])
+        line = entry["line"]
+        if not p.is_file() or is_dotfiles_symlink(p):
+            print(f"  ~ {pretty(p)} (already gone)")
+            continue
+        lines = p.read_text().splitlines(keepends=True)
+        remaining = [l for l in lines if l.rstrip("\r\n") != line]
+        if len(remaining) != len(lines):
+            p.write_text("".join(remaining))
+            print(f"  - {pretty(p)} (removed line)")
+        else:
+            print(f"  ~ {pretty(p)} (line already gone)")
+
     # reset manifest
-    save_manifest({"symlinks": [], "files": [], "dirs_created": []})
+    save_manifest(
+        {"symlinks": [], "files": [], "appends": [], "dirs_created": []}
+    )
     print("\ndone")
 
 
@@ -956,7 +1156,12 @@ def check_expected_status(name: str, config: Config) -> tuple[int, int]:
 
     if config.target is not None:
         check_symlink(resolve_path(config.target), config_dir)
-    elif not config.links and not config.downloads and not config.repositories:
+    elif (
+        not config.links
+        and not config.appends
+        and not config.downloads
+        and not config.repositories
+    ):
         check_symlink(resolve_path(f"~/.config/{name}"), config_dir)
 
     for repository in config.repositories:
@@ -971,6 +1176,22 @@ def check_expected_status(name: str, config: Config) -> tuple[int, int]:
 
     for entry in active_link_entries_for(config.links, config_dir):
         check_symlink(entry.dst, entry.src)
+
+    for append in active_appends_for(config.appends):
+        _, dst, line = resolve_append(append, config_dir)
+        if is_dotfiles_symlink(dst):
+            print(f"  BAD {pretty(dst)} (symlink into dotfiles)")
+            broken += 1
+        elif not dst.is_file():
+            suffix = " (missing)" if not dst.exists() else ""
+            print(f"  BAD {pretty(dst)}{suffix}")
+            broken += 1
+        elif line in dst.read_text().splitlines():
+            print(f"  ok  {pretty(dst)} (contains line)")
+            ok += 1
+        else:
+            print(f"  BAD {pretty(dst)} (missing line)")
+            broken += 1
 
     for download in active_downloads_for(config.downloads):
         dst = resolve_path(download.dst)
@@ -997,7 +1218,12 @@ def main() -> None:
         case "install":
             requested = rest if rest else discover_dirs(DOTFILES)
             names = resolve_install_names(requested)
-            manifest = {"symlinks": [], "files": [], "dirs_created": []}
+            manifest = {
+                "symlinks": [],
+                "files": [],
+                "appends": [],
+                "dirs_created": [],
+            }
             for name in names:
                 config = load_config(DOTFILES / name)
                 print(f"[{name}]")
