@@ -1,0 +1,4 @@
+interface:
+  display_name: "Catch Up"
+  short_description: "Trigger this if the user says 'catch up' or 'catch me up'."
+  default_prompt: "Use $catch-up to get the user back into the flow."
