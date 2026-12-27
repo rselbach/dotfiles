@@ -1,6 +1,6 @@
 {
-  "defaultModel": "gemini-4-neon",
-  "defaultProvider": "google-ai-ultra",
+  "defaultModel": "deepseek/deepseek-v4.1-flash",
+  "defaultProvider": "vercel-ai-gateway",
   "lastChangelogVersion": "1.12.0",
   "defaultThinkingLevel": "high",
   "hideThinkingBlock": true,
@@ -41,7 +41,8 @@
     "fireworks/accounts/fireworks/routers/deepseek-v4p1-flash-1214-ultrafast": "max",
     "fireworks/accounts/fireworks/models/deepseek-v4p1-flash-1214": "max",
     "vercel-ai-gateway/zai/glm-5.3": "high",
-    "openai/gpt-6-astra": "high"
+    "openai/gpt-6-astra": "high",
+    "vercel-ai-gateway/deepseek/deepseek-v4.1-flash": "high"
   },
   "extensionChangelogVersions": {
     "{\"source\":\"npm:@howaboua/pi-codex-conversion\",\"scope\":\"user\"}": "5.4.1",
