@@ -6,7 +6,7 @@
  * install opencode` installs the one for the opencode it finds.)
  *
  * Install with:
- *   atuin hook install opencode
+ *   atuin setup --only --agent-history
  *
  * Then restart opencode.
  */
@@ -14,6 +14,9 @@
 import { spawn } from "node:child_process";
 
 const ATUIN_AUTHOR = "opencode";
+// Replaced with atuin's absolute path at install: a harness started outside a shell doesn't have
+// the shell's PATH.
+const ATUIN = "/home/rselbach/.atuin/bin/atuin";
 const ATUIN_TIMEOUT_MS = 10_000;
 
 const SHELL_TOOL = "shell";
@@ -48,11 +51,12 @@ interface AtuinResult {
 // What opencode hands its tool hooks: the call (`id`) and its input, and after
 // it ran, how it ended.
 interface ToolCall {
+	sessionID: string;
 	tool: string;
 	id: string;
 	input: unknown;
 	status?: "completed" | "error";
-	result?: { metadata?: { exit?: unknown; status?: unknown; timeout?: unknown } };
+	result?: { content?: unknown[]; metadata?: { exit?: unknown; status?: unknown; timeout?: unknown } };
 }
 
 // What opencode hands `create.before`: the shell it is about to start. Its
@@ -62,7 +66,24 @@ interface ShellCreate {
 	cwd: string;
 }
 
+// What opencode's event stream says of each event: its type, and for a new
+// session (`session.created`), its id and directory.
+interface OpencodeEvent {
+	type: string;
+	data?: unknown;
+}
+
 interface Hooks {
+	session: {
+		get(input: { sessionID: string }): Promise<{ location: { directory: string } }>;
+		hook(name: "prompt", fn: (event: {
+			sessionID: string;
+			prompt: { text: string };
+		}) => Promise<void>): unknown;
+	};
+	event: {
+		subscribe(): AsyncIterable<OpencodeEvent>;
+	};
 	tool: {
 		hook(name: string, fn: (call: ToolCall) => void | Promise<void>): unknown;
 	};
@@ -77,19 +98,22 @@ interface Hooks {
  * Spawned without a shell: a recorded command is arbitrary text that has to
  * reach Atuin as a single argv entry unmangled.
  */
-function atuin(args: string[], cwd: string): Promise<AtuinResult> {
+function atuin(args: string[], cwd: string, input?: string, timeout = ATUIN_TIMEOUT_MS): Promise<AtuinResult> {
 	return new Promise((resolve) => {
 		let child: ReturnType<typeof spawn>;
 		try {
-			child = spawn("atuin", args, { cwd, stdio: ["ignore", "pipe", "ignore"] });
+			const stdin = input === undefined ? "ignore" : "pipe";
+			child = spawn(ATUIN, args, { cwd, stdio: [stdin, "pipe", "ignore"] });
 		} catch {
 			resolve({ code: null, stdout: "" });
 			return;
 		}
+		child.stdin?.on("error", () => {});
+		child.stdin?.end(input);
 
 		let stdout = "";
 		let settled = false;
-		const timer = setTimeout(() => child.kill("SIGKILL"), ATUIN_TIMEOUT_MS);
+		const timer = setTimeout(() => child.kill("SIGKILL"), timeout);
 
 		const settle = (result: AtuinResult) => {
 			if (settled) return;
@@ -105,6 +129,45 @@ function atuin(args: string[], cwd: string): Promise<AtuinResult> {
 		child.on("error", () => settle({ code: null, stdout: "" }));
 		child.on("close", (code) => settle({ code, stdout }));
 	});
+}
+
+// Tells Atuin the session started in `cwd`, so who its thread will be shared
+// with on Atuin Hub can be told before its first message.
+async function sessionStarted(sessionId: string, cwd: string): Promise<void> {
+	const event = { hook_event_name: "SessionStart", session_id: sessionId, cwd };
+	await atuin(["hook", ATUIN_AUTHOR], cwd, JSON.stringify(event));
+}
+
+// Only poll tools for sessions where the prompt hook returned an opt-in response.
+const interruptSessions = new Set<string>();
+
+// Prompts stay on stdin. The daemon judges in the background, so a later
+// prompt or tool completion can pick up a result without waiting for a model.
+async function interrupt(sessionID: string, cwd: string, prompt?: string) {
+	if (!sessionID || process.env.ATUIN_INTERRUPT_EVALUATOR === "1") return;
+	if (prompt === undefined && !interruptSessions.has(sessionID)) return;
+	const event = {
+		hook_event_name: prompt === undefined ? "PreToolUse" : "UserPromptSubmit",
+		session_id: sessionID,
+		cwd,
+		prompt,
+	};
+	const result = await atuin(["hook", ATUIN_AUTHOR], cwd, JSON.stringify(event), 500);
+	if (result.code !== 0) return;
+	if (!result.stdout.trim()) {
+		interruptSessions.delete(sessionID);
+		return;
+	}
+	if (prompt !== undefined) {
+		interruptSessions.delete(sessionID);
+		if (interruptSessions.size >= MAX_PROPOSED) {
+			const oldest = interruptSessions.values().next().value;
+			if (oldest !== undefined) interruptSessions.delete(oldest);
+		}
+		interruptSessions.add(sessionID);
+	}
+	const context = JSON.parse(result.stdout)?.hookSpecificOutput?.additionalContext;
+	if (typeof context === "string" && context.length > 0) return context;
 }
 
 async function startHistory(
@@ -159,6 +222,26 @@ function exitCodeOf(call: ToolCall): number {
 // left running in the background (`status: "running"`) has not ended, and is
 // not recorded.
 function setup(ctx: Hooks) {
+	void followSessions(ctx);
+
+	ctx.session.hook("prompt", ({ sessionID, prompt }) =>
+		swallowFailures(async () => {
+			if (!prompt.text?.trim()) return;
+			const { location } = await ctx.session.get({ sessionID });
+			const context = await interrupt(sessionID, location.directory, prompt.text);
+			if (context) prompt.text += "\n\n" + context;
+		}),
+	);
+
+	ctx.tool.hook("execute.after", (call) =>
+		swallowFailures(async () => {
+			if (!interruptSessions.has(call.sessionID) || call.status !== "completed" || !Array.isArray(call.result?.content)) return;
+			const { location } = await ctx.session.get({ sessionID: call.sessionID });
+			const context = await interrupt(call.sessionID, location.directory);
+			if (context) call.result.content.push({ type: "text", text: context });
+		}),
+	);
+
 	// Commands proposed, keyed by tool call ID.
 	const proposed = new Map<string, Proposal>();
 
@@ -222,6 +305,23 @@ function setup(ctx: Hooks) {
 			);
 		}),
 	);
+}
+
+// Tells Atuin of each session opencode starts, for as long as opencode runs.
+async function followSessions(ctx: Hooks) {
+	try {
+		for await (const event of ctx.event.subscribe()) {
+			if (event.type !== "session.created") continue;
+			const data = event.data as
+				| { sessionID?: unknown; location?: { directory?: unknown } }
+				| undefined;
+			const directory = data?.location?.directory;
+			if (typeof data?.sessionID !== "string" || typeof directory !== "string") continue;
+			await sessionStarted(data.sessionID, directory);
+		}
+	} catch {
+		// Ignore failures so opencode is never disturbed.
+	}
 }
 
 // opencode 2 loads a plugin's default export: its `id` and `setup`.

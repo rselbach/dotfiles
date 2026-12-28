@@ -24,6 +24,12 @@
         "count_events": "codemode",
         "count_pageviews": "codemode"
       }
+    },
+    "atuin": {
+      "command": "/home/rselbach/.atuin/bin/atuin",
+      "args": [
+        "mcp"
+      ]
     }
   }
 }
