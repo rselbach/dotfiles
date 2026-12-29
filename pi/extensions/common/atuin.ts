@@ -15,7 +15,7 @@ import type { ExtensionAPI, ExtensionContext } from "@mariozechner/pi-coding-age
 const ATUIN_AUTHOR = "pi";
 // Replaced with atuin's absolute path at install: a harness started outside a shell doesn't have
 // the shell's PATH.
-const ATUIN = "/home/rselbach/.atuin/bin/atuin";
+const ATUIN = "/Users/rselbach/.atuin/bin/atuin";
 const ATUIN_TIMEOUT_MS = 10_000;
 
 async function startHistory(

@@ -51,7 +51,7 @@
     "atuin": {
       "type": "local",
       "command": [
-        "/home/rselbach/.atuin/bin/atuin",
+        "/Users/rselbach/.atuin/bin/atuin",
         "mcp"
       ],
       "enabled": true
