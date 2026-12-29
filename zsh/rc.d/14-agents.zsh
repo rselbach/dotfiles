@@ -2,6 +2,8 @@
 export PI_LENS_STARTUP_MODE=quick
 export OPENCODE_ENABLE_EXA=1
 
+_path_add "${HOME}/.opencode/bin"
+
 set-claude-default() {
   unset ANTHROPIC_MODEL
   unset ANTHROPIC_BASE_URL

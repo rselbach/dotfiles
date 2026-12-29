@@ -17,27 +17,3 @@ if [[ -f "${HOME}/.zsh.local" ]]; then
 fi
 
 unset _zshrc_dir
-
-export PATH="/Users/rselbach/.local/bin:$PATH"
-
-# bun completions
-[ -s "/Users/rselbach/.bun/_bun" ] && source "/Users/rselbach/.bun/_bun"
-
-# bun
-export BUN_INSTALL="$HOME/.bun"
-export PATH="$BUN_INSTALL/bin:$PATH"
-
-# opencode
-export PATH=/Users/rselbach/.opencode/bin:$PATH
-
-# Added by the Hunk installer (https://hunk.dev)
-export PATH='/Users/rselbach/.hunk/bin':"$PATH"
-
-. "$HOME/.atuin/bin/env"
-# Added by Atuin Wrapped
-alias lls='ll'
-
-# asksh
-if command -v asksh >/dev/null 2>&1; then
-  eval "$(asksh init zsh)"
-fi

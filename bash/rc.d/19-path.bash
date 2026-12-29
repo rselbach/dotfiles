@@ -1,4 +1,8 @@
-_path_add "${BUN_INSTALL}/bin" "${HOME}/.opencode/bin" "${HOME}/.hunk/bin"
+_path_add \
+  "${BUN_INSTALL}/bin" \
+  "${HOME}/.opencode/bin" \
+  "${HOME}/.hunk/bin" \
+  "${HOME}/.pi/agent/bin"
 _path_add /usr/local/go/bin /usr/local/bin
 if [[ ${OSTYPE} == darwin* ]]; then
   _path_add '/Applications/VMware Fusion.app/Contents/Library'

@@ -1,4 +1,5 @@
 alias ll='ls -la'
+alias lls='ll'
 alias lll='ls -la'
 alias l='ls -la'
 
