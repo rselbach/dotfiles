@@ -38,4 +38,6 @@ export PATH='/Users/rselbach/.hunk/bin':"$PATH"
 alias lls='ll'
 
 # asksh
-eval "$(asksh init zsh)"
+if command -v asksh >/dev/null 2>&1; then
+  eval "$(asksh init zsh)"
+fi
