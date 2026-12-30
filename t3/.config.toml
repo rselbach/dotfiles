@@ -1,0 +1,7 @@
+[[dirs]]
+path = "~/.t3/userdata"
+mode = "0700"
+
+[[links]]
+src = "themes"
+dst = "~/.t3/userdata/themes"
