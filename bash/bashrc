@@ -35,3 +35,7 @@ if [[ -f "${HOME}/.bash.local" ]]; then
   # shellcheck source=/dev/null
   source "${HOME}/.bash.local" || return
 fi
+. "$HOME/.cargo/env"
+
+# Added by the Hunk installer (https://hunk.dev)
+export PATH='/home/rselbach/.hunk/bin':"$PATH"

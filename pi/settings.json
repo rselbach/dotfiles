@@ -1,6 +1,6 @@
 {
-  "defaultModel": "deepseek/deepseek-v4.1-flash",
-  "defaultProvider": "vercel-ai-gateway",
+  "defaultModel": "gpt-6.3-astra",
+  "defaultProvider": "openai-codex",
   "lastChangelogVersion": "1.12.0",
   "defaultThinkingLevel": "high",
   "hideThinkingBlock": true,
