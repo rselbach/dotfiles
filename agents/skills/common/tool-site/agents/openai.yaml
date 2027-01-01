@@ -1,0 +1,4 @@
+interface:
+  display_name: "Tool Site"
+  short_description: "Build a tool landing page with the shared warm dark studio visual identity"
+  default_prompt: "Use $tool-site to build a website for this tool using our shared visual identity."
